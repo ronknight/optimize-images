@@ -4,6 +4,24 @@
 
 ### Added
 
+#### 2026-12-10 - organize_images.py fetch: split originals into original-webp/original-png
+
+- `organize_images.py fetch <source_dir> <batch_dir>`: copies images (source untouched);
+  `--png-pattern` matches (default `*900x525.png`, campaign-email size, any case) go to
+  `original-png\`, the rest to `original-webp\`. `--dry-run` supported.
+- `tests/test_organize_images.py`: split, pattern override, dry run, missing source.
+- `README.md`: fetch usage.
+
+#### 2026-12-10 - Stage and sort optimized banners (organize_images.py)
+
+- `organize_images.py`: `stage` copies every image in an optimized folder to
+  `staging\campaign` or `staging\newsletter` (newsletter when the path says so);
+  `sort` moves logos to `logo\`, newsletter images to `Images\newsletter\`,
+  `*L.webp` to `Images\lp\` and other `.webp` to `Images\banners\`. `--dry-run`
+  prints the plan. Run by OmniCore's `banner-images` workflow.
+- `tests/test_organize_images.py`: campaign, newsletter, dry-run, missing folder.
+- `README.md`: usage and sort rules.
+
 #### 2026-10-21 - Keep social-media (SM) images as PNG in auto mode
 
 - `app.py`: `select_output_format` returns PNG for an `SM` suffix right after

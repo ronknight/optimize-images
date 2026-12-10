@@ -234,6 +234,32 @@ python svg_to_png_converter.py ./logo ./optimize-logo --width 1200 --height 400
 python svg_to_png_converter.py ./logo ./optimize-logo --background white
 ```
 
+### Fetch, stage and sort banners
+`fetch` copies the originals (the source is never changed) into a batch folder: files matching `--png-pattern` (default `*900x525.png`, the campaign-email size that cannot be WebP) go to `original-png\`, every other image to `original-webp\`:
+
+```bash
+python organize_images.py fetch D:\Anna-SharedFolder\2026-12-10 data\2026-12-10 [--png-pattern "*900x525.png"] [--dry-run]
+```
+
+`stage` and `sort` work on the image files directly inside an `optimized` folder (subfolders are left alone):
+
+```bash
+python organize_images.py stage <optimized_dir> [--dry-run]   # copy all to staging\campaign or staging\newsletter
+python organize_images.py sort  <optimized_dir> [--dry-run]   # move into final folders
+```
+
+The kind is `newsletter` when the folder path contains "newsletter" (any case), otherwise `campaign`. `sort` moves each file once, by the first rule that matches:
+
+| File | Goes to |
+|------|---------|
+| name contains `logo` | `optimized\logo\` |
+| kind is newsletter | `optimized\Images\newsletter\` |
+| name ends in `L.webp` (case-sensitive) | `optimized\Images\lp\` |
+| other `.webp` | `optimized\Images\banners\` |
+| anything else | left in place |
+
+OmniCore runs both after `app.py` in its `banner-images` workflow.
+
 ---
 
 ## 🛠️ How It Works
@@ -286,6 +312,7 @@ optimize-images/
 ├── main.py                   # Entry point
 ├── process.py                # Image processing logic
 ├── webp_converter.py         # WebP conversion tool with smart sizing
+├── organize_images.py        # Stage + sort optimized banners (staging, Images\lp|banners|newsletter, logo)
 ├── resize_and_optimize.py    # Image resize and optimization utilities
 ├── log_handler.py            # Compression logging system
 ├── requirements.txt          # Python dependencies
