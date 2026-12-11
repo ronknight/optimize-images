@@ -4,6 +4,21 @@
 
 ### Added
 
+#### 2026-12-11 - organize_images.py upload: FTP staging/<kind>/ to the staging host
+
+- `organize_images.py upload <optimized_dir> --remote-dir <dir>`: FTPS (plain FTP
+  with `STAGING_FTP_TLS=0`) of `staging\campaign` or `staging\newsletter` into
+  `--remote-dir` (`{kind}` filled in; `/` when each FTP user starts in its own
+  folder), served as `https://pinoyitsolution.com/<kind>/`; replaces same-name
+  files, checks each size, never creates the remote folder. Two FTP users:
+  `STAGING_FTP_CAMPAIGN_USER/_PASSWORD` and `STAGING_FTP_NEWSLETTER_USER/_PASSWORD`,
+  shared `STAGING_FTP_USER/_PASSWORD` as fallback (never mixed), host
+  `STAGING_FTP_HOST`. `--dry-run` prints URLs without connecting.
+- `tests/test_organize_upload.py`: mocked FTP only (campaign/newsletter login and
+  folder, per-user home `/`, new vs replaced, dry run never connects, size
+  mismatch, login fallback and no mixing, missing login).
+- `README.md`: upload usage and settings.
+
 #### 2026-12-10 - organize_images.py fetch: split originals into original-webp/original-png
 
 - `organize_images.py fetch <source_dir> <batch_dir>`: copies images (source untouched);

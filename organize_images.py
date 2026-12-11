@@ -22,14 +22,27 @@ must stay PNG) go to ``original-png/``, every other image to
 case, e.g. ``2026-12-04-Newsletter``), otherwise "campaign". The "L.webp"
 check is case-sensitive, so ``Doll.webp`` stays a banner.
 
+``upload`` sends ``optimized/staging/<kind>/`` to the staging host over FTP
+(``--remote-dir`` with ``{kind}`` filled in; served as
+https://pinoyitsolution.com/<kind>/), replacing files of the same name, and
+checks each upload's size. Login comes from the environment (``omni secrets
+set``): ``STAGING_FTP_CAMPAIGN_USER``/``_PASSWORD`` or
+``STAGING_FTP_NEWSLETTER_USER``/``_PASSWORD`` for that kind, else the shared
+``STAGING_FTP_USER``/``_PASSWORD``; host ``STAGING_FTP_HOST`` (or
+``STAGING_FTP_<KIND>_HOST``). ``STAGING_FTP_TLS=0`` turns off FTPS (on by
+default). ``--dry-run`` lists the plan without connecting.
+
 Usage:
     python organize_images.py fetch <source_dir> <batch_dir> [--png-pattern GLOB] [--dry-run]
     python organize_images.py stage <optimized_dir> [--dry-run]
     python organize_images.py sort  <optimized_dir> [--dry-run]
+    python organize_images.py upload <optimized_dir> --remote-dir "/public_html/{kind}" [--dry-run]
 """
 
 import argparse
 import fnmatch
+import ftplib
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -130,6 +143,91 @@ def run(command: str, folder: Path, dry_run: bool = False) -> int:
     return len(plan)
 
 
+STAGING_URL = "https://pinoyitsolution.com/"
+
+
+def remote_dir_for(remote_dir: str, kind: str) -> str:
+    """``remote_dir`` with ``{kind}`` filled in, e.g. /public_html/{kind} or /."""
+    return remote_dir.replace("{kind}", kind).rstrip("/") or "/"
+
+
+def plan_upload(folder: Path, remote_dir: str) -> List[Tuple[Path, str]]:
+    """(local file, remote path) pairs for ``folder/staging/<kind>/``."""
+    kind = detect_kind(folder)
+    local = folder / "staging" / kind
+    if not local.is_dir():
+        raise FileNotFoundError(f"Staging folder not found (run stage first): {local}")
+    target = remote_dir_for(remote_dir, kind).rstrip("/")
+    return [(src, f"{target}/{src.name}") for src in list_images(local)]
+
+
+def ftp_login(kind: str) -> Tuple[str, str, str, str]:
+    """(host, user, password, key used) for ``kind``.
+
+    ``STAGING_FTP_<KIND>_USER``/``_PASSWORD`` (campaign or newsletter) win; the
+    shared ``STAGING_FTP_USER``/``_PASSWORD`` is the fallback. A user and its
+    password always come from the same pair, never mixed. ``_HOST`` likewise.
+    """
+    k = kind.upper()
+    user_key = f"STAGING_FTP_{k}_USER" if os.environ.get(f"STAGING_FTP_{k}_USER") else "STAGING_FTP_USER"
+    pass_key = user_key.replace("_USER", "_PASSWORD")
+    host_key = f"STAGING_FTP_{k}_HOST" if os.environ.get(f"STAGING_FTP_{k}_HOST") else "STAGING_FTP_HOST"
+    missing = [key for key in (host_key, user_key, pass_key) if not os.environ.get(key)]
+    if missing:
+        raise OSError(f"Not set (use omni secrets set): {', '.join(missing)}")
+    return os.environ[host_key], os.environ[user_key], os.environ[pass_key], user_key
+
+
+def ftp_connect(kind: str = "campaign") -> ftplib.FTP:
+    """Log in to the staging FTP server with ``kind``'s login (see ``ftp_login``)."""
+    host, user, password, user_key = ftp_login(kind)
+    use_tls = os.environ.get("STAGING_FTP_TLS", "1").strip().lower() not in ("0", "false", "no", "off")
+    ftp = ftplib.FTP_TLS(timeout=60) if use_tls else ftplib.FTP(timeout=60)
+    ftp.connect(host, int(os.environ.get("STAGING_FTP_PORT") or 21))
+    ftp.login(user, password)
+    if use_tls:
+        ftp.prot_p()  # encrypt file transfers too, not only the login
+    print(f"  logged in with {user_key}{' (FTPS)' if use_tls else ''}")
+    return ftp
+
+
+def upload(folder: Path, remote_dir: str, dry_run: bool = False, connect=ftp_connect) -> int:
+    """Upload ``folder/staging/<kind>/`` to ``remote_dir`` ({kind} filled in); returns files uploaded."""
+    if not folder.is_dir():
+        raise FileNotFoundError(f"Optimized folder not found: {folder}")
+    kind = detect_kind(folder)
+    plan = plan_upload(folder, remote_dir)
+    target = remote_dir_for(remote_dir, kind)
+    url = f"{STAGING_URL}{kind}/"
+    print(f"upload: {folder / 'staging' / kind} -> ftp {target} ({url}){' [dry run]' if dry_run else ''}")
+    if dry_run:
+        for src, _ in plan:
+            print(f"  put {src.name} -> {url}{src.name}")
+        print(f"{len(plan)} file(s) to upload.")
+        return len(plan)
+    if not plan:
+        print("0 file(s) uploaded.")
+        return 0
+    ftp = connect(kind)
+    try:
+        ftp.cwd(target)  # never created here: a wrong --remote-dir fails instead of littering
+        existing = {n.rsplit("/", 1)[-1] for n in ftp.nlst()}
+        for src, _ in plan:
+            with open(src, "rb") as fh:
+                ftp.storbinary(f"STOR {src.name}", fh)
+            size = ftp.size(src.name)
+            if size != src.stat().st_size:
+                raise OSError(f"{src.name}: uploaded {size} bytes, local file is {src.stat().st_size}")
+            print(f"  {'replaced' if src.name in existing else 'new'} {url}{src.name}")
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors:
+            ftp.close()
+    print(f"{len(plan)} file(s) uploaded.")
+    return len(plan)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch, stage and sort banner images.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -141,15 +239,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     for name in ("stage", "sort"):
         p = sub.add_parser(name)
         p.add_argument("folder", type=Path, help="The optimized output folder")
+    u = sub.add_parser("upload", help="FTP optimized/staging/<kind>/ to the staging host")
+    u.add_argument("folder", type=Path, help="The optimized output folder")
+    u.add_argument("--remote-dir", required=True,
+                   help="FTP folder to upload into; {kind} becomes campaign or newsletter "
+                        "(e.g. /public_html/{kind}, or / when each FTP user starts in its own folder)")
     for p in sub.choices.values():
         p.add_argument("--dry-run", action="store_true", help="Print the plan, change nothing")
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
             fetch(args.source, args.batch_dir, args.png_pattern, args.dry_run)
+        elif args.command == "upload":
+            upload(args.folder, args.remote_dir, args.dry_run)
         else:
             run(args.command, args.folder, args.dry_run)
-    except (FileNotFoundError, OSError) as e:
+    except (FileNotFoundError, OSError, ftplib.Error) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     return 0

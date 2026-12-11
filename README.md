@@ -260,6 +260,22 @@ The kind is `newsletter` when the folder path contains "newsletter" (any case), 
 
 OmniCore runs both after `app.py` in its `banner-images` workflow.
 
+`upload` sends `optimized\staging\<kind>\` to the staging host over FTP, into `--remote-dir` with `{kind}` replaced by `campaign` or `newsletter` (served as `https://pinoyitsolution.com/<kind>/`). Same-name files are replaced, each upload's size is checked, and the remote folder is never created (a wrong folder fails). `--dry-run` lists the URLs without connecting. Nothing goes to the CDN.
+
+```bash
+python organize_images.py upload <optimized_dir> --remote-dir "/public_html/{kind}" [--dry-run]
+python organize_images.py upload <optimized_dir> --remote-dir /   # each FTP user starts in its own folder
+```
+
+Login comes from the environment, set once with `omni secrets set` (never in a committed file). Each kind has its own FTP user, with the shared pair as fallback; a user and its password always come from the same pair:
+
+| Kind | Login used |
+|------|-----------|
+| campaign | `STAGING_FTP_CAMPAIGN_USER` / `STAGING_FTP_CAMPAIGN_PASSWORD`, else `STAGING_FTP_USER` / `STAGING_FTP_PASSWORD` |
+| newsletter | `STAGING_FTP_NEWSLETTER_USER` / `STAGING_FTP_NEWSLETTER_PASSWORD`, else the shared pair |
+
+Host: `STAGING_FTP_HOST` (or `STAGING_FTP_<KIND>_HOST`), optional `STAGING_FTP_PORT` (21). FTPS is used unless `STAGING_FTP_TLS=0`. The run log names the key used, never the value.
+
 ---
 
 ## 🛠️ How It Works
@@ -312,7 +328,7 @@ optimize-images/
 ├── main.py                   # Entry point
 ├── process.py                # Image processing logic
 ├── webp_converter.py         # WebP conversion tool with smart sizing
-├── organize_images.py        # Stage + sort optimized banners (staging, Images\lp|banners|newsletter, logo)
+├── organize_images.py        # Fetch, stage, sort and FTP-upload banners to staging
 ├── resize_and_optimize.py    # Image resize and optimization utilities
 ├── log_handler.py            # Compression logging system
 ├── requirements.txt          # Python dependencies
