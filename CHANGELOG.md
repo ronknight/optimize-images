@@ -2,12 +2,29 @@
 
 ## [Unreleased]
 
+### Changed
+
+#### 2026-12-11 - Staging moved out of optimized/
+- `organize_images.py`: new `staging_dir()`; `stage` copies to and `upload` sends
+  `<batch>/staging/<kind>/`, beside `optimized/` instead of inside it, so the
+  optimized folder holds only the sorted output. A leftover
+  `optimized/staging/` is ignored. CLI arguments unchanged.
+- Tests updated, plus a test that the old location is not uploaded. README updated.
+
+#### 2026-12-11 - Staging upload is FTPS only
+- `organize_images.py` `ftp_connect`: always `ftplib.FTP_TLS` with `prot_p()`.
+  The plain-FTP switch is gone; `STAGING_FTP_TLS=0` (or false/no/off) is refused
+  with an error before any connection or login, so the FTP password is never
+  sent unencrypted. `main` reports it as `Error: ...`, exit 1.
+- `tests/test_organize_upload.py`: FTPS call order, and the refusal (nothing
+  connected) for every off value. README updated.
+
 ### Added
 
 #### 2026-12-11 - organize_images.py upload: FTP staging/<kind>/ to the staging host
 
 - `organize_images.py upload <optimized_dir> --remote-dir <dir>`: FTPS (plain FTP
-  with `STAGING_FTP_TLS=0`) of `staging\campaign` or `staging\newsletter` into
+  with `STAGING_FTP_TLS=0`, removed the same day, see Changed) of `staging\campaign` or `staging\newsletter` into
   `--remote-dir` (`{kind}` filled in; `/` when each FTP user starts in its own
   folder), served as `https://pinoyitsolution.com/<kind>/`; replaces same-name
   files, checks each size, never creates the remote folder. Two FTP users:

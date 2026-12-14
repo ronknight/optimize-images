@@ -244,7 +244,7 @@ python organize_images.py fetch D:\Anna-SharedFolder\2026-12-10 data\2026-12-10 
 `stage` and `sort` work on the image files directly inside an `optimized` folder (subfolders are left alone):
 
 ```bash
-python organize_images.py stage <optimized_dir> [--dry-run]   # copy all to staging\campaign or staging\newsletter
+python organize_images.py stage <optimized_dir> [--dry-run]   # copy all to <batch>\staging\campaign or \newsletter (beside optimized)
 python organize_images.py sort  <optimized_dir> [--dry-run]   # move into final folders
 ```
 
@@ -260,7 +260,7 @@ The kind is `newsletter` when the folder path contains "newsletter" (any case), 
 
 OmniCore runs both after `app.py` in its `banner-images` workflow.
 
-`upload` sends `optimized\staging\<kind>\` to the staging host over FTP, into `--remote-dir` with `{kind}` replaced by `campaign` or `newsletter` (served as `https://pinoyitsolution.com/<kind>/`). Same-name files are replaced, each upload's size is checked, and the remote folder is never created (a wrong folder fails). `--dry-run` lists the URLs without connecting. Nothing goes to the CDN.
+`upload` sends `<batch>\staging\<kind>\` (the folder next to `optimized`) to the staging host over FTP, into `--remote-dir` with `{kind}` replaced by `campaign` or `newsletter` (served as `https://pinoyitsolution.com/<kind>/`). Same-name files are replaced, each upload's size is checked, and the remote folder is never created (a wrong folder fails). `--dry-run` lists the URLs without connecting. Nothing goes to the CDN.
 
 ```bash
 python organize_images.py upload <optimized_dir> --remote-dir "/public_html/{kind}" [--dry-run]
@@ -274,7 +274,7 @@ Login comes from the environment, set once with `omni secrets set` (never in a c
 | campaign | `STAGING_FTP_CAMPAIGN_USER` / `STAGING_FTP_CAMPAIGN_PASSWORD`, else `STAGING_FTP_USER` / `STAGING_FTP_PASSWORD` |
 | newsletter | `STAGING_FTP_NEWSLETTER_USER` / `STAGING_FTP_NEWSLETTER_PASSWORD`, else the shared pair |
 
-Host: `STAGING_FTP_HOST` (or `STAGING_FTP_<KIND>_HOST`), optional `STAGING_FTP_PORT` (21). FTPS is used unless `STAGING_FTP_TLS=0`. The run log names the key used, never the value.
+Host: `STAGING_FTP_HOST` (or `STAGING_FTP_<KIND>_HOST`), optional `STAGING_FTP_PORT` (21). Always FTPS, for the login and the transfers. There is no plain-FTP option: `STAGING_FTP_TLS=0` is refused before connecting. The run log names the key used, never the value.
 
 ---
 

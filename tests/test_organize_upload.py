@@ -31,7 +31,8 @@ class FakeFTP:
 
 def make_batch(tmp_path, kind_dir="2026-12-11"):
     optimized = tmp_path / kind_dir / "optimized"
-    staging = optimized / "staging" / oi.detect_kind(optimized)
+    optimized.mkdir(parents=True)
+    staging = tmp_path / kind_dir / "staging" / oi.detect_kind(optimized)
     staging.mkdir(parents=True)
     (staging / "Toys-1320x350.webp").write_bytes(b"webp")
     (staging / "Toys-900x525.png").write_bytes(b"png!")
@@ -82,6 +83,15 @@ def test_size_mismatch_fails(tmp_path):
     assert ftp.quit_called
 
 
+def test_old_staging_inside_optimized_is_not_used(tmp_path):
+    """Staging moved out of optimized/ (2026-12-11): a leftover optimized/staging/ is ignored."""
+    old = tmp_path / "optimized" / "staging" / "campaign"
+    old.mkdir(parents=True)
+    (old / "a.webp").write_bytes(b"x")
+    with pytest.raises(FileNotFoundError, match="run stage first"):
+        oi.upload(tmp_path / "optimized", "/", connect=FakeFTP)
+
+
 def test_missing_staging_folder(tmp_path):
     (tmp_path / "optimized").mkdir()
     with pytest.raises(FileNotFoundError, match="run stage first"):
@@ -119,3 +129,47 @@ def test_per_kind_user_never_takes_shared_password(clean_env):
 def test_missing_login_named(clean_env):
     with pytest.raises(OSError, match="STAGING_FTP_HOST, STAGING_FTP_USER, STAGING_FTP_PASSWORD"):
         oi.ftp_login("campaign")
+
+
+class RecordingFTPS:
+    """Stands in for ftplib.FTP_TLS; records calls, opens no connection."""
+    made = []
+
+    def __init__(self, timeout=None):
+        self.calls = []
+        RecordingFTPS.made.append(self)
+
+    def connect(self, host, port):
+        self.calls.append(("connect", host, port))
+
+    def login(self, user, password):
+        self.calls.append(("login", user))
+
+    def prot_p(self):
+        self.calls.append(("prot_p",))
+
+
+def logged_in_env(clean_env):
+    clean_env.setenv("STAGING_FTP_HOST", "h")
+    clean_env.setenv("STAGING_FTP_USER", "u")
+    clean_env.setenv("STAGING_FTP_PASSWORD", "p")
+    clean_env.delenv("STAGING_FTP_PORT", raising=False)
+    RecordingFTPS.made.clear()
+    clean_env.setattr(oi.ftplib, "FTP_TLS", RecordingFTPS)
+    clean_env.setattr(oi.ftplib, "FTP", None)  # plain FTP must never be used
+
+
+def test_always_ftps_with_encrypted_transfers(clean_env):
+    logged_in_env(clean_env)
+    clean_env.delenv("STAGING_FTP_TLS", raising=False)
+    oi.ftp_connect("campaign")
+    assert RecordingFTPS.made[0].calls == [("connect", "h", 21), ("login", "u"), ("prot_p",)]
+
+
+@pytest.mark.parametrize("value", ["0", "false", "no", "off", "OFF"])
+def test_plain_ftp_is_refused_before_connecting(clean_env, value):
+    logged_in_env(clean_env)
+    clean_env.setenv("STAGING_FTP_TLS", value)
+    with pytest.raises(RuntimeError, match="FTPS only"):
+        oi.ftp_connect("campaign")
+    assert RecordingFTPS.made == []  # nothing connected, no login sent

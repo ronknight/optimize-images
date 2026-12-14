@@ -27,8 +27,8 @@ def test_campaign_stage_then_sort(tmp_path: Path) -> None:
     _touch(opt, *CAMPAIGN)
     assert run("stage", opt) == 6
     run("sort", opt)
+    assert _files(opt.parent / "staging") == {f"campaign/{n}" for n in CAMPAIGN}
     assert _files(opt) == {
-        *(f"staging/campaign/{n}" for n in CAMPAIGN),
         "Images/banners/Valentine-Items-1600x500.webp",
         "Images/banners/Doll.webp",
         "Images/lp/Valentine-Items-1600x500L.webp",
@@ -43,10 +43,12 @@ def test_newsletter_folder(tmp_path: Path) -> None:
     _touch(opt, "Dec-RetailCalendar-1200x800.png", "Licensed-Toys-&-Collectibles.png", "briar-rose-logo.png")
     run("stage", opt)
     run("sort", opt)
+    assert _files(opt.parent / "staging") == {
+        "newsletter/Dec-RetailCalendar-1200x800.png",
+        "newsletter/Licensed-Toys-&-Collectibles.png",
+        "newsletter/briar-rose-logo.png",
+    }
     assert _files(opt) == {
-        "staging/newsletter/Dec-RetailCalendar-1200x800.png",
-        "staging/newsletter/Licensed-Toys-&-Collectibles.png",
-        "staging/newsletter/briar-rose-logo.png",
         "Images/newsletter/Dec-RetailCalendar-1200x800.png",
         "Images/newsletter/Licensed-Toys-&-Collectibles.png",
         "logo/briar-rose-logo.png",
@@ -56,10 +58,10 @@ def test_newsletter_folder(tmp_path: Path) -> None:
 def test_dry_run_changes_nothing(tmp_path: Path) -> None:
     opt = tmp_path / "optimized"
     _touch(opt, *CAMPAIGN)
-    before = _files(opt)
+    before = _files(tmp_path)
     run("stage", opt, dry_run=True)
     run("sort", opt, dry_run=True)
-    assert _files(opt) == before
+    assert _files(tmp_path) == before
 
 
 def test_fetch_splits_email_png(tmp_path: Path) -> None:
