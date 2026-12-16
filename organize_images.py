@@ -163,7 +163,10 @@ def plan_upload(folder: Path, remote_dir: str) -> List[Tuple[Path, str]]:
     kind = detect_kind(folder)
     local = staging_dir(folder)
     if not local.is_dir():
-        raise FileNotFoundError(f"Staging folder not found (run stage first): {local}")
+        old = folder / "staging" / kind
+        hint = (f" - found {old} from the old layout (staging inside optimized/); "
+                f"move it to {local}" if old.is_dir() else "")
+        raise FileNotFoundError(f"Staging folder not found (run stage first): {local}{hint}")
     target = remote_dir_for(remote_dir, kind).rstrip("/")
     return [(src, f"{target}/{src.name}") for src in list_images(local)]
 

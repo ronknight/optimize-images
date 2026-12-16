@@ -88,7 +88,7 @@ def test_old_staging_inside_optimized_is_not_used(tmp_path):
     old = tmp_path / "optimized" / "staging" / "campaign"
     old.mkdir(parents=True)
     (old / "a.webp").write_bytes(b"x")
-    with pytest.raises(FileNotFoundError, match="run stage first"):
+    with pytest.raises(FileNotFoundError, match=r"run stage first.*old layout"):
         oi.upload(tmp_path / "optimized", "/", connect=FakeFTP)
 
 

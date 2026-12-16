@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+### Fixed
+
+#### 2026-12-16 - upload names a leftover old-layout staging folder
+- `organize_images.py upload`: when `<batch>/staging/<kind>/` is missing but
+  `optimized/staging/<kind>/` (layout before 2026-12-14) exists, the "run stage
+  first" error now names it and says to move it. It is still never uploaded
+  from. This is why banner-images `upload-staging` failed on 2026-12-14 for
+  batch 2026-12-11 (staged under the old layout).
+- `tests/test_organize_upload.py`: checks for the hint.
+
 ### Changed
 
 #### 2026-12-11 - Staging moved out of optimized/
