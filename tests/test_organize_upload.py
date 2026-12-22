@@ -173,3 +173,30 @@ def test_plain_ftp_is_refused_before_connecting(clean_env, value):
     with pytest.raises(RuntimeError, match="FTPS only"):
         oi.ftp_connect("campaign")
     assert RecordingFTPS.made == []  # nothing connected, no login sent
+
+
+class DeletingFTP(FakeFTP):
+    def delete(self, name):
+        self.existing.discard(name)
+
+
+def test_unstage_deletes_only_named_files(tmp_path, capsys):
+    ftp = DeletingFTP(existing={"Toys.webp", "Toys.png", "Other.webp"})
+    assert oi.unstage(make_batch(tmp_path), "/", ["Toys.webp", "Gone.webp"],
+                      connect=lambda kind: ftp) == 1
+    assert ftp.existing == {"Toys.png", "Other.webp"}
+    out = capsys.readouterr().out
+    assert "deleted https://pinoyitsolution.com/campaign/Toys.webp" in out
+    assert "not on server: https://pinoyitsolution.com/campaign/Gone.webp" in out
+    assert ftp.quit_called
+
+
+@pytest.mark.parametrize("name", ["../x.webp", "a/b.webp", "*.webp", "..", ""])
+def test_unstage_refuses_paths_and_wildcards(tmp_path, name):
+    with pytest.raises(ValueError):
+        oi.unstage(make_batch(tmp_path), "/", [name], connect=lambda kind: pytest.fail("connected"))
+
+
+def test_unstage_dry_run_never_connects(tmp_path):
+    assert oi.unstage(make_batch(tmp_path), "/", ["Toys.webp"], dry_run=True,
+                      connect=lambda kind: pytest.fail("connected")) == 1

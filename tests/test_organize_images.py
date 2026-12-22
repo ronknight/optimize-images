@@ -34,7 +34,20 @@ def test_campaign_stage_then_sort(tmp_path: Path) -> None:
         "Images/lp/Valentine-Items-1600x500L.webp",
         "Images/lp/Valentine-Items-900x525L.webp",
         "logo/thanos-logo.webp",
-        "Valentine-Items-900x525.png",
+        "Images/banners/Valentine-Items-900x525.png",
+    }
+
+
+def test_any_png_banner_is_a_banner_other_formats_stay(tmp_path: Path) -> None:
+    # Email banners of any size stay PNG (convert-webp runs --convert-to auto),
+    # so every PNG banner is filed, not only *900x525.png.
+    opt = tmp_path / "2026-12-21" / "optimized"
+    _touch(opt, "Merry-Christmas-900x525.PNG", "Bright-Snowy-Main-Street-Christmas-Greeting-v1.png", "Other.jpg")
+    run("sort", opt)
+    assert _files(opt) == {
+        "Images/banners/Merry-Christmas-900x525.PNG",
+        "Images/banners/Bright-Snowy-Main-Street-Christmas-Greeting-v1.png",
+        "Other.jpg",
     }
 
 

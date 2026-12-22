@@ -2,6 +2,46 @@
 
 ## [Unreleased]
 
+### Added
+
+#### 2026-12-21 - share: copy the batch to the artwork share
+- `organize_images.py share <batch_dir> <share_root> --campaign NAME [--dry-run]`
+  copies the batch, all but `staging/`, to `<share_root>/<batch>-<campaign>`
+  (OmniCore banner-images step `copy-to-share`, share
+  `\\10.0.4.121\...\Web-Artworks\Email`). Replaces same-name files, checks
+  sizes, deletes nothing; refuses an unreachable share root and an empty or
+  unsafe campaign name. Ends with `Shared folder: <dest>\optimized`, which
+  MCC's Pipelines page shows. Tests in `tests/test_organize_share.py`.
+
+### Changed
+
+#### 2026-12-21 - --email-max-width; share without a campaign
+- `app.py --email-max-width N`: with `--convert-to auto`, PNG output for
+  email (email label/slot or unknown destination; not social media) is
+  scaled down to N px wide. Exact sizes still win. Fixed: `--max-width` no
+  longer rescales an image that is already its exact target size. Test
+  `test_mail_width_cap_hits_mail_png_only`.
+- `organize_images.py unstage <optimized_dir> NAME... --remote-dir DIR`:
+  deletes only the named files from the staging FTP folder (FTPS; plain
+  names only, no paths or wildcards). Mocked tests in
+  `tests/test_organize_upload.py`.
+- `organize_images.py share`: `--campaign` is optional; empty shares to
+  `<share_root>/<batch folder>` (the date). Test
+  `test_no_campaign_shares_to_the_date_folder`.
+
+#### 2026-12-21 - sort files every PNG banner under Images\banners
+- `organize_images.py sort_target`: any `.png` (not only `*900x525.png`) goes
+  to `optimized/Images/banners/`, since OmniCore's banner-images now converts
+  with `--convert-to auto` and email banners of any size stay PNG. Test
+  `test_any_png_banner_is_a_banner_other_formats_stay`.
+
+#### 2026-12-21 - sort files the 900x525 email PNG under Images\banners
+- `organize_images.py sort_target`: `*900x525.png` (any case) now goes to
+  `optimized/Images/banners/` like the other banners, instead of being left
+  loose in `optimized/` (as Merry-Christmas-900x525.png was in batch 2026-12-21).
+  Logo and newsletter rules still win. Test in `tests/test_organize_images.py`;
+  README sort table updated.
+
 ### Fixed
 
 #### 2026-12-16 - upload names a leftover old-layout staging folder

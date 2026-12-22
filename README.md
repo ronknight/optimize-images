@@ -255,10 +255,18 @@ The kind is `newsletter` when the folder path contains "newsletter" (any case), 
 | name contains `logo` | `optimized\logo\` |
 | kind is newsletter | `optimized\Images\newsletter\` |
 | name ends in `L.webp` (case-sensitive) | `optimized\Images\lp\` |
-| other `.webp` | `optimized\Images\banners\` |
+| other `.webp` or `.png` (any case; email banners stay PNG) | `optimized\Images\banners\` |
 | anything else | left in place |
 
+A logo needs no optimizing: for a one-off, drop it straight into `optimized\` and run `sort` again to file it under `optimized\logo\`.
+
 OmniCore runs both after `app.py` in its `banner-images` workflow.
+
+`share` copies the batch folder, all but `staging\`, to the artwork share as `<share_root>\<batch>-<campaign>` (the campaign is the jinja-generator campaign name). Same-name files are replaced and size-checked; nothing on the share is deleted. It ends with `Shared folder: <dest>\optimized`, which MCC's Pipelines page shows:
+
+```bash
+python organize_images.py share data\2026-12-21 "\\10.0.4.121\GraphicArtwork\GraphicArtwork\Web-Artworks\Email" [--campaign Christmas-Greeting] [--dry-run]   # no campaign: ...\Email\2026-12-21
+```
 
 `upload` sends `<batch>\staging\<kind>\` (the folder next to `optimized`) to the staging host over FTP, into `--remote-dir` with `{kind}` replaced by `campaign` or `newsletter` (served as `https://pinoyitsolution.com/<kind>/`). Same-name files are replaced, each upload's size is checked, and the remote folder is never created (a wrong folder fails). `--dry-run` lists the URLs without connecting. Nothing goes to the CDN.
 

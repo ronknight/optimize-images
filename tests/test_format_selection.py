@@ -193,3 +193,29 @@ def test_cli_width_without_height_is_not_ignored(
     out = capsys.readouterr().out
     assert 'Ignoring size settings' not in out
     assert 'Target width: 500px' in out
+
+
+def test_mail_width_cap_hits_mail_png_only(  # 'email' in the name would label tmp_path
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Email banners are at most 900px wide; web and social files keep their size.
+    source = tmp_path / 'original'
+    source.mkdir()
+    Image.new('RGB', (1672, 941), 'blue').save(source / 'Bright-Snowy-Greeting.png')
+    (source / 'web').mkdir()
+    Image.new('RGB', (1800, 600), 'red').save(source / 'web' / 'hero.png')
+    Image.new('RGB', (1200, 1200), 'green').save(source / 'promo-1200x1200SM.png')
+    Image.new('RGB', (256, 69), 'white').save(source / 'logo.png')
+    install_local_tinify(monkeypatch)
+    output = tmp_path / 'optimized'
+
+    assert app.compress_images(source, output, convert_to='auto', trim=False,
+                               email_max_width=900) == (4, 4)
+    with Image.open(output / 'Bright-Snowy-Greeting.png') as email:
+        assert email.size == (900, 507)
+    with Image.open(output / 'web' / 'hero.webp') as web:
+        assert web.size == (1800, 600)
+    with Image.open(output / 'promo-1200x1200SM.png') as social:
+        assert social.size == (1200, 1200)
+    with Image.open(output / 'logo.png') as logo:
+        assert logo.size == (256, 69)

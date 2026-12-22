@@ -384,7 +384,7 @@ def lossless_compress_in_memory(src_path, target_dimensions=None, target_dpi=Non
             print(f"  Scaled to width {target_width}px "
                   f"({before[0]}x{before[1]} -> {img.size[0]}x{img.size[1]}, "
                   f"aspect preserved, max upscale {max_upscale}x)")
-        elif max_width:
+        elif max_width and not already_target_size:
             # No exact target for this file -- fall back to a proportional
             # width cap instead of leaving the image at its original size.
             before_w = img.size[0]
@@ -476,7 +476,7 @@ def lossless_compress_in_memory(src_path, target_dimensions=None, target_dpi=Non
         # Get the compressed bytes
         return buffer.getvalue()
 
-def compress_images(input_folder, output_folder, target_size=None, target_dpi=None, convert_to=None, max_upscale=2.0, trim=True, max_width=None, dry_run=False, target_width=None):
+def compress_images(input_folder, output_folder, target_size=None, target_dpi=None, convert_to=None, max_upscale=2.0, trim=True, max_width=None, dry_run=False, target_width=None, email_max_width=None):
     """
     Recursively find and compress images from input_folder,
     then save them to output_folder, preserving subdirectories.
@@ -494,6 +494,10 @@ def compress_images(input_folder, output_folder, target_size=None, target_dpi=No
         target_width: Optional command-line width (--width without --height);
             scales every image proportionally to it, overriding subfolder and
             filename dimensions
+        email_max_width: Optional width cap for files that --convert-to auto
+            sends to email (PNG for an email label/slot or an unknown
+            destination; not social-media files). Like max_width, it never
+            overrides an exact size; the smaller of the two caps wins.
     """
     total_processed = 0
     total_successful = 0
@@ -554,6 +558,13 @@ def compress_images(input_folder, output_folder, target_size=None, target_dpi=No
                     if target_dimensions:
                         print(f"  Target dimensions: {target_dimensions[0]}x{target_dimensions[1]} (from {dimension_source})")
 
+                    file_max_width = max_width
+                    if (email_max_width and format_reason and output_format == 'png'
+                            and not format_reason.startswith('social')):
+                        file_max_width = min(max_width or email_max_width, email_max_width)
+                        if not target_dimensions and not target_width:
+                            print(f"  Email max width: {file_max_width}px")
+
                     if dry_run:
                         total_successful += 1
                         continue
@@ -561,7 +572,7 @@ def compress_images(input_folder, output_folder, target_size=None, target_dpi=No
                     os.makedirs(os.path.dirname(dest_path), exist_ok=True)
                     
                     # 1) First do a lossless in-memory compression (with optional resizing, DPI, and format conversion)
-                    precompressed_data = lossless_compress_in_memory(src_path, target_dimensions, target_dpi, output_format, max_upscale, trim, max_width, target_width)
+                    precompressed_data = lossless_compress_in_memory(src_path, target_dimensions, target_dpi, output_format, max_upscale, trim, file_max_width, target_width)
 
                     # 2) Then pass that data to Tinify -- except GIFs, which the
                     # Tinify API does not accept (it only supports PNG/JPEG/WebP).
@@ -653,6 +664,7 @@ def main():
     parser.add_argument('--width', '-w', type=int, help='Target width in pixels. With --height: exact fit + pad. Alone: scale proportionally to this width (upscale capped by --max-upscale), overriding subfolder/filename sizes')
     parser.add_argument('--height', type=int, help='Target height in pixels')
     parser.add_argument('--max-width', '-mw', type=int, help='Scale images down to this width if wider, preserving aspect ratio (no padding, never upscales). Only applies to files that do not resolve an exact --size/--width+--height, subfolder, or filename target, which always take priority')
+    parser.add_argument('--email-max-width', type=int, help='With --convert-to auto: scale PNG output for email (email label/slot or unknown destination; not social media) down to this width if wider, e.g. 900. Exact sizes still take priority')
     parser.add_argument('--max-upscale', type=float, default=2.0, help='Maximum upscale factor when resizing (default: 2.0; 1.0 = never enlarge)')
     parser.add_argument('--no-trim', dest='trim', action='store_false', help='Disable trimming of surrounding whitespace/border before resizing')
     
@@ -719,7 +731,7 @@ def main():
         os.makedirs(output_folder, exist_ok=True)
     
     # Start compression
-    total_processed, total_successful = compress_images(input_folder, output_folder, target_size, target_dpi, args.convert_to, args.max_upscale, args.trim, args.max_width, args.dry_run, target_width)
+    total_processed, total_successful = compress_images(input_folder, output_folder, target_size, target_dpi, args.convert_to, args.max_upscale, args.trim, args.max_width, args.dry_run, target_width, args.email_max_width)
     print("-" * 50)
     print('Dry run completed (no images written or Tinify calls).' if args.dry_run else 'Image compression process completed.')
     print(f"Files processed: {total_processed}")

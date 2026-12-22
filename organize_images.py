@@ -16,7 +16,7 @@ must stay PNG) go to ``original-png/``, every other image to
     name contains "logo"           -> optimized/logo/
     kind is newsletter             -> optimized/Images/newsletter/
     name ends in "L.webp"          -> optimized/Images/lp/
-    any other .webp                -> optimized/Images/banners/
+    any other .webp or .png         -> optimized/Images/banners/
     anything else                  -> left where it is
 
 ``kind`` is "newsletter" when the folder path contains "newsletter" (any
@@ -34,17 +34,29 @@ set``): ``STAGING_FTP_CAMPAIGN_USER``/``_PASSWORD`` or
 no plain-FTP option (``STAGING_FTP_TLS=0`` is refused). ``--dry-run`` lists the
 plan without connecting.
 
+``share`` copies the batch folder, all but ``staging/``, to
+``<share_root>/<batch folder>-<campaign>`` (the artwork share, e.g.
+``\\\\10.0.4.121\\...\\Web-Artworks\\Email\\2026-12-21-Christmas-Greeting``;
+``campaign`` is the jinja-generator campaign name; with none, just
+``<share_root>/<batch folder>``). Same-name files are
+replaced, nothing on the share is deleted, and each copy's size is checked. Its
+last line, ``Shared folder: <dest>\\optimized``, is what MCC's Pipelines page
+shows.
+
 Usage:
     python organize_images.py fetch <source_dir> <batch_dir> [--png-pattern GLOB] [--dry-run]
     python organize_images.py stage <optimized_dir> [--dry-run]
     python organize_images.py sort  <optimized_dir> [--dry-run]
     python organize_images.py upload <optimized_dir> --remote-dir "/public_html/{kind}" [--dry-run]
+    python organize_images.py unstage <optimized_dir> NAME... --remote-dir "/" [--dry-run]
+    python organize_images.py share <batch_dir> <share_root> [--campaign NAME] [--dry-run]
 """
 
 import argparse
 import fnmatch
 import ftplib
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -71,7 +83,7 @@ def sort_target(name: str, kind: str) -> Optional[Path]:
         return Path("Images") / "newsletter"
     if name.endswith("L.webp"):
         return Path("Images") / "lp"
-    if name.lower().endswith(".webp"):
+    if name.lower().endswith((".webp", ".png")):
         return Path("Images") / "banners"
     return None
 
@@ -240,6 +252,103 @@ def upload(folder: Path, remote_dir: str, dry_run: bool = False, connect=ftp_con
     return len(plan)
 
 
+def unstage(folder: Path, remote_dir: str, names: List[str], dry_run: bool = False,
+            connect=ftp_connect) -> int:
+    """Delete the named files (plain names only) from the staging FTP folder of
+    ``folder``'s kind, e.g. a WebP replaced by a PNG; returns files deleted.
+    Nothing else is touched, and a name not on the server is reported, not an error."""
+    for name in names:
+        if not name or name != Path(name).name or name in (".", "..") or "*" in name:
+            raise ValueError(f"Not a plain file name: {name!r}")
+    kind = detect_kind(folder)
+    target = remote_dir_for(remote_dir, kind)
+    url = f"{STAGING_URL}{kind}/"
+    print(f"unstage: ftp {target} ({url}){' [dry run]' if dry_run else ''}")
+    if dry_run:
+        for name in names:
+            print(f"  delete {url}{name}")
+        print(f"{len(names)} file(s) to delete.")
+        return len(names)
+    ftp = connect(kind)
+    deleted = 0
+    try:
+        ftp.cwd(target)
+        existing = {n.rsplit("/", 1)[-1] for n in ftp.nlst()}
+        for name in names:
+            if name not in existing:
+                print(f"  not on server: {url}{name}")
+                continue
+            ftp.delete(name)
+            deleted += 1
+            print(f"  deleted {url}{name}")
+        left = {n.rsplit("/", 1)[-1] for n in ftp.nlst()} & set(names)
+        if left:
+            raise OSError(f"still on server after delete: {sorted(left)}")
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors:
+            ftp.close()
+    print(f"{deleted} file(s) deleted.")
+    return deleted
+
+
+#: A jinja-generator campaign name as used in the share folder name. Letters,
+#: digits, space, ``_ . -`` only: never a path separator, ``..`` or a quote.
+CAMPAIGN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]*$")
+#: Batch subfolders that never go to the share.
+SHARE_SKIP = {"staging"}
+#: The line MCC's Pipelines page reads the shared location from.
+SHARED_LINE = "Shared folder: "
+
+
+def share_dir_for(batch_dir: Path, share_root: Path, campaign: str) -> Path:
+    """``<share_root>/<batch folder name>-<campaign>``, e.g. ...\\Email\\2026-12-21-Christmas-Greeting,
+    or just ``<share_root>/<batch folder name>`` (the date) when no campaign is set."""
+    campaign = (campaign or "").strip()
+    if not campaign:
+        return share_root / batch_dir.name
+    if not CAMPAIGN_RE.match(campaign) or ".." in campaign:
+        raise ValueError(f"Not a usable campaign name for a folder: {campaign!r}")
+    return share_root / f"{batch_dir.name}-{campaign}"
+
+
+def plan_share(batch_dir: Path, dest: Path) -> List[Tuple[Path, Path]]:
+    """(source, destination) pairs: every file in ``batch_dir`` except under staging/."""
+    plan = []
+    for src in sorted(batch_dir.rglob("*")):
+        rel = src.relative_to(batch_dir)
+        if src.is_file() and rel.parts[0].lower() not in SHARE_SKIP:
+            plan.append((src, dest / rel))
+    return plan
+
+
+def share(batch_dir: Path, share_root: Path, campaign: str, dry_run: bool = False) -> int:
+    """Copy the batch (all but staging/) to the artwork share; returns files handled.
+
+    Same-name files on the share are replaced; nothing there is deleted. The
+    share root must already exist (a missing network share fails, never makes
+    a local folder). Ends with ``Shared folder: <dest>\\optimized``."""
+    if not batch_dir.is_dir():
+        raise FileNotFoundError(f"Batch folder not found: {batch_dir}")
+    dest = share_dir_for(batch_dir, share_root, campaign)
+    if not share_root.is_dir():
+        raise FileNotFoundError(f"Share not reachable: {share_root}")
+    plan = plan_share(batch_dir, dest)
+    print(f"share: {batch_dir} -> {dest} (staging/ left out){' [dry run]' if dry_run else ''}")
+    for src, target in plan:
+        print(f"  copy {target.relative_to(dest)}")
+        if dry_run:
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+        if target.stat().st_size != src.stat().st_size:
+            raise OSError(f"{target}: copied {target.stat().st_size} bytes, source is {src.stat().st_size}")
+    print(f"{len(plan)} file(s) {'to copy' if dry_run else 'copied'}.")
+    print(f"{SHARED_LINE}{dest / 'optimized'}")
+    return len(plan)
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Fetch, stage and sort banner images.")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +365,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     u.add_argument("--remote-dir", required=True,
                    help="FTP folder to upload into; {kind} becomes campaign or newsletter "
                         "(e.g. /public_html/{kind}, or / when each FTP user starts in its own folder)")
+    d = sub.add_parser("unstage", help="Delete named files from the staging FTP folder")
+    d.add_argument("folder", type=Path, help="The optimized output folder (sets campaign/newsletter)")
+    d.add_argument("names", nargs="+", help="Plain file names to delete, e.g. old.webp")
+    d.add_argument("--remote-dir", required=True, help="Same as upload's --remote-dir")
+    s = sub.add_parser("share", help="Copy the batch (all but staging/) to the artwork share")
+    s.add_argument("batch_dir", type=Path, help="Batch folder (optimize-images/data/<date>)")
+    s.add_argument("share_root", type=Path, help=r"Share folder the batch goes under (...\Web-Artworks\Email)")
+    s.add_argument("--campaign", default="",
+                   help="jinja-generator campaign name; the folder is <batch folder>-<campaign>, "
+                        "or just <batch folder> (the date) when empty")
     for p in sub.choices.values():
         p.add_argument("--dry-run", action="store_true", help="Print the plan, change nothing")
     args = parser.parse_args(argv)
@@ -264,9 +383,13 @@ def main(argv: Optional[List[str]] = None) -> int:
             fetch(args.source, args.batch_dir, args.png_pattern, args.dry_run)
         elif args.command == "upload":
             upload(args.folder, args.remote_dir, args.dry_run)
+        elif args.command == "unstage":
+            unstage(args.folder, args.remote_dir, args.names, args.dry_run)
+        elif args.command == "share":
+            share(args.batch_dir, args.share_root, args.campaign, args.dry_run)
         else:
             run(args.command, args.folder, args.dry_run)
-    except (FileNotFoundError, OSError, ftplib.Error, RuntimeError) as e:
+    except (FileNotFoundError, OSError, ftplib.Error, RuntimeError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
     return 0
